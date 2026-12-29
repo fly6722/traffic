@@ -1,0 +1,415 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#07111d">
+  <title>即時影像辨識</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #07111d;
+      --panel: rgba(16, 29, 46, .86);
+      --line: rgba(172, 197, 225, .15);
+      --text: #edf4ff;
+      --muted: #91a3b9;
+      --mint: #65e2b2;
+      --blue: #83aaff;
+      --amber: #ffc66c;
+      --red: #ff7d79;
+    }
+    * { box-sizing: border-box; }
+    body {
+      min-height: 100vh; margin: 0; padding: 34px 20px 46px; color: var(--text);
+      font-family: Inter, "Noto Sans TC", "Microsoft JhengHei", system-ui, sans-serif;
+      background:
+        radial-gradient(ellipse at 5% 0%, rgba(71, 111, 191, .2), transparent 34rem),
+        radial-gradient(ellipse at 96% 75%, rgba(43, 155, 135, .12), transparent 32rem),
+        var(--bg);
+    }
+    .shell { width: min(1120px, 100%); margin: 0 auto; }
+    .eyebrow { display: flex; align-items: center; gap: 9px; color: var(--mint); font-size: 12px; font-weight: 750; letter-spacing: .15em; text-transform: uppercase; }
+    .eyebrow::before { width: 7px; height: 7px; border-radius: 50%; background: currentColor; box-shadow: 0 0 15px currentColor; content: ""; }
+    h1 { margin: 13px 0 8px; font-size: clamp(26px, 4vw, 40px); letter-spacing: -.035em; }
+    .subtitle { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.7; }
+    .live-chip { display: inline-flex; align-items: center; gap: 8px; margin-top: 15px; padding: 7px 11px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); background: rgba(255,255,255,.035); font-size: 12px; }
+    .live-chip .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--amber); }
+    .live-chip.connected { color: var(--mint); border-color: rgba(101,226,178,.24); }
+    .live-chip.connected .dot { background: var(--mint); box-shadow: 0 0 11px var(--mint); }
+    .tabs { display: flex; gap: 8px; margin-top: 22px; padding: 5px; width: fit-content; border: 1px solid var(--line); border-radius: 13px; background: rgba(255,255,255,.035); }
+    .tab-button { padding: 10px 15px; border: 0; border-radius: 9px; color: var(--muted); background: transparent; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+    .tab-button.active { color: #08111d; background: var(--mint); }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+    .layout { display: grid; grid-template-columns: minmax(0,1fr) 260px; gap: 17px; margin-top: 16px; align-items: stretch; }
+    .panel-title { margin-top: 18px; font-size: 13px; }
+    .video-card, .stats-card, .note-card { border: 1px solid var(--line); border-radius: 18px; background: var(--panel); box-shadow: 0 24px 72px rgba(0,0,0,.28); backdrop-filter: blur(14px); }
+    .video-card { padding: 12px; min-width: 0; }
+    .stage { position: relative; display: grid; place-items: center; overflow: hidden; min-height: 280px; aspect-ratio: 4/3; border-radius: 11px; background: #03070c; }
+    .feed-image { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+    .waiting { position: relative; z-index: 1; max-width: 80%; color: var(--muted); text-align: center; line-height: 1.7; }
+    .waiting.hidden { display: none; }
+    .stage-tag { position: absolute; z-index: 2; right: 13px; top: 13px; padding: 7px 10px; border: 1px solid rgba(255,255,255,.13); border-radius: 999px; color: white; background: rgba(5,12,19,.72); font-size: 11px; font-weight: 750; letter-spacing: .1em; backdrop-filter: blur(8px); }
+    .video-foot { display: flex; justify-content: space-between; gap: 12px; padding: 12px 3px 2px; color: var(--muted); font-size: 12px; line-height: 1.6; }
+    .legend { display: flex; flex-wrap: wrap; gap: 13px; }
+    .legend-item { display: inline-flex; align-items: center; gap: 6px; }
+    .swatch { width: 9px; height: 9px; border-radius: 3px; }
+    .swatch.car { background: #a4e041; }
+    .swatch.motorcycle { background: #4196ff; }
+    .swatch.person { background: #ff4141; }
+    .fog-meter { display: flex; align-items: center; justify-content: center; min-height: 116px; border: 1px solid var(--line); border-radius: 13px; background: rgba(255,255,255,.025); text-align: center; }
+    .fog-meter strong { display: block; font-size: 25px; }
+    .fog-meter span { display: block; margin-top: 4px; color: var(--muted); font-size: 11px; }
+    .stats-card { display: flex; flex-direction: column; gap: 12px; padding: 17px; }
+    .stat { padding: 14px; border: 1px solid var(--line); border-radius: 13px; background: rgba(255,255,255,.025); }
+    .stat-label { color: var(--muted); font-size: 11px; letter-spacing: .04em; }
+    .stat-value { margin-top: 5px; font-size: 28px; font-weight: 750; letter-spacing: -.03em; }
+    .stat-value.small { font-size: 18px; }
+    .unit { margin-left: 5px; color: var(--muted); font-size: 12px; font-weight: 500; }
+    .note-card { margin-top: 16px; padding: 16px 18px; }
+    .note-card h2 { margin: 0 0 6px; font-size: 14px; }
+    .note-card p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.75; }
+    .controls-card { margin-top: 16px; padding: 17px 18px; }
+    .controls-head { display: flex; justify-content: space-between; gap: 12px; align-items: center; margin-bottom: 14px; }
+    .controls-head h2 { margin: 0; font-size: 15px; }
+    .settings-state { color: var(--muted); font-size: 11px; }
+    .control-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 12px; }
+    .control-group { min-width: 0; padding: 13px; border: 1px solid var(--line); border-radius: 13px; background: rgba(255,255,255,.025); }
+    .control-title { display: block; margin-bottom: 10px; font-size: 12px; font-weight: 700; }
+    .control-hint { display: block; margin-top: 7px; color: var(--muted); font-size: 11px; line-height: 1.55; }
+    .toggle-row { display: flex; align-items: center; gap: 10px; min-height: 24px; font-size: 13px; font-weight: 700; cursor: pointer; }
+    .toggle-row input, .class-option input { accent-color: var(--mint); width: 17px; height: 17px; }
+    .range-row { display: flex; align-items: center; gap: 11px; }
+    .range-row input { width: 100%; accent-color: var(--mint); }
+    .range-value { min-width: 42px; color: var(--mint); font-size: 14px; font-weight: 750; text-align: right; }
+    .class-options, .color-options { display: flex; flex-wrap: wrap; gap: 10px 16px; }
+    .class-option { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; cursor: pointer; }
+    .color-option { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); font-size: 11px; }
+    .color-option input { width: 30px; height: 26px; padding: 2px; border: 1px solid var(--line); border-radius: 6px; background: transparent; cursor: pointer; }
+    .control-actions { display: flex; justify-content: flex-end; margin-top: 12px; }
+    .reset-button { padding: 8px 12px; border: 1px solid var(--line); border-radius: 9px; color: var(--text); background: rgba(255,255,255,.045); font: inherit; font-size: 11px; cursor: pointer; }
+    .reset-button:hover { border-color: rgba(101,226,178,.4); }
+    .controls-card.is-disabled .control-grid { opacity: .48; }
+    .swatch.car { background: var(--car-color, #a4e041); }
+    .swatch.motorcycle { background: var(--motorcycle-color, #4196ff); }
+    .swatch.person { background: var(--person-color, #ff4141); }
+    .note-card a { color: var(--blue); text-decoration: none; }
+    .note-card a:hover { text-decoration: underline; }
+    @media (max-width: 850px) { .layout { grid-template-columns: 1fr; } .stats-card { display: grid; grid-template-columns: repeat(3,1fr); } }
+    @media (max-width: 600px) { body { padding: 24px 13px 32px; } .video-card { padding: 7px; border-radius: 14px; } .stage { min-height: 210px; } .stats-card { grid-template-columns: 1fr 1fr; padding: 10px; } .stat:last-child { grid-column: 1 / -1; } .video-foot { flex-direction: column; } .control-grid { grid-template-columns: 1fr; } .controls-head { align-items: flex-start; flex-direction: column; } }
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <div class="eyebrow">Live camera analysis</div>
+    <h1>即時影像辨識</h1>
+    <p class="subtitle">切換車輛與行人標示，或檢查第 2 支鏡頭是否起霧。</p>
+    <div class="live-chip" id="connection"><span class="dot"></span><span id="connectionText">正在啟動辨識…</span></div>
+
+    <div class="tabs" role="tablist" aria-label="影像辨識功能">
+      <button class="tab-button active" id="tabTraffic" type="button" role="tab" aria-selected="true">① 車輛與行人</button>
+      <button class="tab-button" id="tabFog" type="button" role="tab" aria-selected="false">② 起霧辨識</button>
+    </div>
+
+    <div id="trafficPanel" class="tab-panel active" role="tabpanel">
+    <h2 class="subtitle panel-title">台1乙線 18K+390　烏日區中山路與新興路南端（逆樁）</h2>
+    <section class="layout" aria-label="即時汽車偵測">
+      <div class="video-card">
+        <div class="stage">
+          <img class="feed-image" id="feedTraffic" data-feed="/video_feed?feature=traffic" alt="已標示汽車、機車與行人的道路即時影像">
+          <div class="waiting" id="waitingTraffic">正在接收即時影像並執行車輛辨識…</div>
+          <div class="stage-tag">LIVE DETECTION</div>
+        </div>
+        <div class="video-foot">
+          <div class="legend">
+            <span class="legend-item"><i class="swatch car"></i>汽車</span>
+            <span class="legend-item"><i class="swatch motorcycle"></i>機車</span>
+            <span class="legend-item"><i class="swatch person"></i>行人</span>
+            <span>框上數字為信心分數</span>
+          </div>
+          <span id="frameTime">等待第一個影格</span>
+        </div>
+      </div>
+      <aside class="stats-card" aria-label="辨識統計">
+        <div class="stat">
+          <div class="stat-label">汽車</div>
+          <div class="stat-value" id="carCount">—<span class="unit">台</span></div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">機車</div>
+          <div class="stat-value" id="motorcycleCount">—<span class="unit">台</span></div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">行人</div>
+          <div class="stat-value" id="personCount">—<span class="unit">人</span></div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">模型推論時間</div>
+          <div class="stat-value small" id="inference">—<span class="unit">ms</span></div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">處理速度</div>
+          <div class="stat-value small" id="fps">—<span class="unit">FPS</span></div>
+        </div>
+      </aside>
+    </section>
+
+    <section class="note-card controls-card" id="detectionControls" aria-label="車輛與行人辨識設定">
+      <div class="controls-head">
+        <h2>辨識設定</h2>
+        <span class="settings-state" id="settingsState" aria-live="polite">載入設定中…</span>
+      </div>
+      <div class="control-grid">
+        <div class="control-group">
+          <span class="control-title">辨識開關</span>
+          <label class="toggle-row" for="detectionEnabled">
+            <input id="detectionEnabled" type="checkbox" checked>
+            <span>啟用即時辨識</span>
+          </label>
+          <span class="control-hint">關閉後仍顯示即時影像，停止執行物件模型。</span>
+        </div>
+        <div class="control-group">
+          <label class="control-title" for="confidenceThreshold">最低辨識信心度</label>
+          <div class="range-row">
+            <input id="confidenceThreshold" type="range" min="10" max="90" step="1" value="28">
+            <output class="range-value" id="confidenceValue" for="confidenceThreshold">28%</output>
+          </div>
+          <span class="control-hint">提高門檻會減少低信心框，也可能漏掉遠處或被遮擋的物件。</span>
+        </div>
+        <div class="control-group">
+          <span class="control-title">辨識類別篩選</span>
+          <div class="class-options">
+            <label class="class-option"><input id="filterCar" type="checkbox" checked>汽車</label>
+            <label class="class-option"><input id="filterMotorcycle" type="checkbox" checked>機車</label>
+            <label class="class-option"><input id="filterPerson" type="checkbox" checked>行人</label>
+          </div>
+          <span class="control-hint">取消勾選的類別不會標框，也不會計入統計。</span>
+        </div>
+        <div class="control-group">
+          <span class="control-title">標註框顏色</span>
+          <div class="color-options">
+            <label class="color-option" for="colorCar">汽車<input id="colorCar" type="color" value="#a4e041"></label>
+            <label class="color-option" for="colorMotorcycle">機車<input id="colorMotorcycle" type="color" value="#4196ff"></label>
+            <label class="color-option" for="colorPerson">行人<input id="colorPerson" type="color" value="#ff4141"></label>
+          </div>
+          <span class="control-hint">顏色會同步套用到影像框、標籤和圖例。</span>
+        </div>
+      </div>
+      <div class="control-actions"><button class="reset-button" id="resetSettings" type="button">還原預設值</button></div>
+    </section>
+
+    <section class="note-card">
+      <h2>辨識說明</h2>
+      <p>本頁使用 YOLO11n 在本機即時偵測汽車、機車與行人。可調整辨識開關、最低信心度、辨識類別與標註顏色。僅顯示物件框與數量，不做車牌或個人身分辨識。影像只在記憶體中處理，不寫入磁碟。來源由交通部公路局提供，亦可查看 <a href="https://www.twipcam.com/cam/t1b-18k-390" target="_blank" rel="noopener noreferrer">Twipcam 原鏡頭頁</a>。</p>
+    </section>
+    </div>
+
+    <div id="fogPanel" class="tab-panel" role="tabpanel">
+      <h2 class="subtitle panel-title">起霧辨識　T14A 31K+500</h2>
+      <section class="layout" aria-label="即時影像起霧辨識">
+        <div class="video-card">
+          <div class="stage">
+            <img class="feed-image" id="feedFog" data-feed="/video_feed?feature=fog" alt="即時影像與起霧指數標示">
+            <div class="waiting" id="waitingFog">正在接收第 2 支鏡頭並分析能見度…</div>
+            <div class="stage-tag">FOG ANALYSIS</div>
+          </div>
+          <div class="video-foot">
+            <div class="legend"><span>起霧指數由影像對比、暗通道、色彩與清晰度估算</span></div>
+            <span id="fogFrameTime">等待第一個影格</span>
+          </div>
+        </div>
+        <aside class="stats-card" aria-label="起霧辨識統計">
+          <div class="fog-meter"><div><strong id="fogLevel">分析中</strong><span>目前視覺判斷</span></div></div>
+          <div class="stat"><div class="stat-label">起霧指數</div><div class="stat-value" id="fogIndex">—<span class="unit">%</span></div></div>
+          <div class="stat"><div class="stat-label">影像對比</div><div class="stat-value small" id="fogContrast">—</div></div>
+          <div class="stat"><div class="stat-label">邊緣清晰度</div><div class="stat-value small" id="fogSharpness">—</div></div>
+          <div class="stat"><div class="stat-label">處理速度</div><div class="stat-value small" id="fogFps">—<span class="unit">FPS</span></div></div>
+        </aside>
+      </section>
+      <section class="note-card">
+        <h2>起霧判斷說明</h2>
+        <p>此指數是影像特徵估算，並非氣象能見度儀器。雨滴、水霧、夜間、逆光或鏡頭污漬都可能影響結果。來源為 <a href="https://cctv-ss04.thb.gov.tw/T14A-31K+500" target="_blank" rel="noopener noreferrer">T14A 31K+500 即時影像</a>。</p>
+      </section>
+    </div>
+  </main>
+  <script>
+    const connection = document.getElementById('connection');
+    const connectionText = document.getElementById('connectionText');
+    const tabs = { traffic: document.getElementById('tabTraffic'), fog: document.getElementById('tabFog') };
+    const panels = { traffic: document.getElementById('trafficPanel'), fog: document.getElementById('fogPanel') };
+    const feeds = { traffic: document.getElementById('feedTraffic'), fog: document.getElementById('feedFog') };
+    const waiting = { traffic: document.getElementById('waitingTraffic'), fog: document.getElementById('waitingFog') };
+    const controlsCard = document.getElementById('detectionControls');
+    const settingsState = document.getElementById('settingsState');
+    const defaultSettings = {
+      enabled: true,
+      confidence: 0.28,
+      classes: { car: true, motorcycle: true, person: true },
+      colors: { car: '#a4e041', motorcycle: '#4196ff', person: '#ff4141' },
+    };
+    const settingInputs = {
+      enabled: document.getElementById('detectionEnabled'),
+      confidence: document.getElementById('confidenceThreshold'),
+      classes: {
+        car: document.getElementById('filterCar'),
+        motorcycle: document.getElementById('filterMotorcycle'),
+        person: document.getElementById('filterPerson'),
+      },
+      colors: {
+        car: document.getElementById('colorCar'),
+        motorcycle: document.getElementById('colorMotorcycle'),
+        person: document.getElementById('colorPerson'),
+      },
+    };
+    let saveTimer = null;
+    let activeFeature = 'traffic';
+
+    Object.keys(feeds).forEach((feature) => {
+      feeds[feature].addEventListener('load', () => waiting[feature].classList.add('hidden'));
+      feeds[feature].addEventListener('error', () => {
+        waiting[feature].classList.remove('hidden');
+        waiting[feature].textContent = '影像串流連線中，請稍候…';
+      });
+    });
+
+    function activateFeature(feature) {
+      activeFeature = feature;
+      Object.keys(panels).forEach((name) => {
+        panels[name].classList.toggle('active', name === feature);
+        tabs[name].classList.toggle('active', name === feature);
+        tabs[name].setAttribute('aria-selected', name === feature ? 'true' : 'false');
+        if (name === feature && !feeds[name].getAttribute('src')) {
+          feeds[name].setAttribute('src', feeds[name].dataset.feed);
+        } else if (name !== feature && feeds[name].getAttribute('src')) {
+          feeds[name].removeAttribute('src');
+          feeds[name].dataset.started = 'false';
+        }
+      });
+      if (!feeds[feature].getAttribute('src')) feeds[feature].setAttribute('src', feeds[feature].dataset.feed);
+      refreshStatus();
+    }
+
+    tabs.traffic.addEventListener('click', () => activateFeature('traffic'));
+    tabs.fog.addEventListener('click', () => activateFeature('fog'));
+
+    function formatTime(value) {
+      if (!value) return '等待第一個影格';
+      return `影格時間 ${new Date(value).toLocaleTimeString('zh-TW')}`;
+    }
+
+    function readSettings() {
+      return {
+        enabled: settingInputs.enabled.checked,
+        confidence: Number(settingInputs.confidence.value) / 100,
+        classes: Object.fromEntries(Object.entries(settingInputs.classes).map(([name, input]) => [name, input.checked])),
+        colors: Object.fromEntries(Object.entries(settingInputs.colors).map(([name, input]) => [name, input.value])),
+      };
+    }
+
+    function renderSettings(settings) {
+      settingInputs.enabled.checked = Boolean(settings.enabled);
+      settingInputs.confidence.value = Math.round(Number(settings.confidence) * 100);
+      document.getElementById('confidenceValue').textContent = `${settingInputs.confidence.value}%`;
+      Object.keys(settingInputs.classes).forEach((name) => {
+        settingInputs.classes[name].checked = Boolean(settings.classes[name]);
+        settingInputs.colors[name].value = settings.colors[name];
+        document.documentElement.style.setProperty(`--${name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)}-color`, settings.colors[name]);
+      });
+      controlsCard.classList.toggle('is-disabled', !settings.enabled);
+    }
+
+    function previewSettings() {
+      const settings = readSettings();
+      document.getElementById('confidenceValue').textContent = `${Math.round(settings.confidence * 100)}%`;
+      Object.keys(settings.colors).forEach((name) => {
+        const cssName = name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
+        document.documentElement.style.setProperty(`--${cssName}-color`, settings.colors[name]);
+      });
+      controlsCard.classList.toggle('is-disabled', !settings.enabled);
+    }
+
+    async function saveSettings() {
+      settingsState.textContent = '正在套用…';
+      try {
+        const response = await fetch('/api/settings', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(readSettings()),
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || '設定失敗');
+        renderSettings(data.settings);
+        settingsState.textContent = '設定已即時套用';
+      } catch (error) {
+        settingsState.textContent = `套用失敗：${error.message}`;
+      }
+    }
+
+    function queueSettingsSave() {
+      previewSettings();
+      settingsState.textContent = '等待套用…';
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(saveSettings, 180);
+    }
+
+    async function loadSettings() {
+      try {
+        const response = await fetch('/api/settings', { cache: 'no-store' });
+        if (!response.ok) throw new Error('無法讀取設定');
+        renderSettings(await response.json());
+        settingsState.textContent = '設定已載入';
+      } catch (error) {
+        renderSettings(defaultSettings);
+        settingsState.textContent = `預設設定：${error.message}`;
+      }
+    }
+
+    Object.values(settingInputs.classes).forEach((input) => input.addEventListener('change', queueSettingsSave));
+    Object.values(settingInputs.colors).forEach((input) => input.addEventListener('input', queueSettingsSave));
+    settingInputs.enabled.addEventListener('change', queueSettingsSave);
+    settingInputs.confidence.addEventListener('input', queueSettingsSave);
+    document.getElementById('resetSettings').addEventListener('click', async () => {
+      renderSettings(defaultSettings);
+      await saveSettings();
+    });
+
+    async function refreshStatus() {
+      try {
+        const response = await fetch(`/api/status?feature=${activeFeature}`, { cache: 'no-store' });
+        const data = await response.json();
+        const stage = panels[activeFeature].querySelector('.stage');
+        if (data.width && data.height && stage) stage.style.aspectRatio = `${data.width} / ${data.height}`;
+        connection.classList.toggle('connected', Boolean(data.connected));
+        connectionText.textContent = data.message || '等待影像';
+
+        if (activeFeature === 'traffic') {
+          const paused = data.detection_enabled === false;
+          document.getElementById('carCount').innerHTML = `${paused ? '—' : data.car_count ?? '—'}<span class="unit">台</span>`;
+          document.getElementById('motorcycleCount').innerHTML = `${paused ? '—' : data.motorcycle_count ?? '—'}<span class="unit">台</span>`;
+          document.getElementById('personCount').innerHTML = `${paused ? '—' : data.person_count ?? '—'}<span class="unit">人</span>`;
+          document.getElementById('inference').innerHTML = `${paused ? '停用' : data.inference_ms ?? '—'}<span class="unit">${paused ? '' : 'ms'}</span>`;
+          document.getElementById('fps').innerHTML = `${data.fps ?? '—'}<span class="unit">FPS</span>`;
+          document.getElementById('frameTime').textContent = formatTime(data.frame_time);
+          if (data.state === 'error') waiting.traffic.textContent = data.message;
+        } else {
+          document.getElementById('fogLevel').textContent = data.fog_level || '分析中';
+          document.getElementById('fogIndex').innerHTML = `${data.fog_index == null ? '—' : Math.round(data.fog_index * 100)}<span class="unit">%</span>`;
+          document.getElementById('fogContrast').textContent = data.contrast == null ? '—' : Number(data.contrast).toFixed(2);
+          document.getElementById('fogSharpness').textContent = data.sharpness == null ? '—' : Number(data.sharpness).toFixed(1);
+          document.getElementById('fogFps').innerHTML = `${data.fps ?? '—'}<span class="unit">FPS</span>`;
+          document.getElementById('fogFrameTime').textContent = formatTime(data.frame_time);
+          if (data.state === 'error') waiting.fog.textContent = data.message;
+        }
+      } catch (_) {
+        connection.classList.remove('connected');
+        connectionText.textContent = '無法連接本機辨識服務';
+      }
+    }
+
+    loadSettings();
+    activateFeature('traffic');
+    setInterval(refreshStatus, 1000);
+  </script>
+</body>
+</html>
+
