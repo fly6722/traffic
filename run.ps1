@@ -1,6 +1,11 @@
 $ErrorActionPreference = 'Stop'
 $projectRoot = $PSScriptRoot
-$workspaceRoot = Split-Path -Parent (Split-Path -Parent $projectRoot)
+$projectParent = Split-Path -Parent $projectRoot
+$workspaceRoot = if ((Split-Path -Leaf $projectParent) -eq 'outputs') {
+    Split-Path -Parent $projectParent
+} else {
+    $projectRoot
+}
 $runtimeRoot = Join-Path $workspaceRoot 'work\car-detection-runtime'
 $python = Join-Path $runtimeRoot '.venv\Scripts\python.exe'
 $modelPath = Join-Path $projectRoot 'models\yolo11n.onnx'
